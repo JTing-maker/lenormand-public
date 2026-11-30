@@ -128,7 +128,7 @@ details.case .body{padding:0 18px 16px;border-top:1px solid var(--line);margin-t
 <div class="vgate" id="vgate" style="display:none">
   <div class="box">
     <h2>雷诺曼修习台 · 第二版</h2>
-    <div class="sub">本站为定向分享的学习站点，请输入访问口令继续。</div>
+    <div class="sub">本站为定向分享的学习站点。每人一个专属口令，输入后自动进入你自己的学习档案，进度只在你这台设备上保存。</div>
     <input type="password" id="vgateCode" placeholder="访问口令" autocomplete="off">
     <div class="err" id="vgateErr"></div>
     <button class="btn" id="vgateBtn" style="width:100%">进入</button>
@@ -1506,17 +1506,36 @@ document.addEventListener('change',function(e){
 });
 
 /* ---------- 访问验证 ---------- */
-const GATE_KEY='lenormand_public_gate_v1',GATE_HASH='e6c3a739';
+/* ---------- 访问验证（一人一码：每个口令绑定一个档案） ---------- */
+const GATE_KEY='lenormand_public_gate_v1',GATE_NAME_KEY='lenormand_public_gate_name_v1';
 function fnv(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return('0000000'+h.toString(16)).slice(-8)}
+const GATE_USERS={
+'2c6f1a13':'学员01','6438d620':'学员02','f8c1a624':'学员03','d86d96cf':'学员04','2a3efa90':'学员05',
+'3b247c3e':'学员06','fe11a7c6':'学员07','f0c5b588':'学员08','f62862db':'学员09','ed22b49b':'学员10',
+'e6c3a739':'我'};
 function gateOk(){try{return localStorage.getItem(GATE_KEY)==='ok'}catch(e){return false}}
+function gateName(){try{return localStorage.getItem(GATE_NAME_KEY)||null}catch(e){return null}}
 function gateOpen(){const g=document.getElementById('vgate');if(g)g.style.display='none'}
 function gateCheck(){
   const v=document.getElementById('vgateCode').value.trim();
-  if(fnv(v)===GATE_HASH){try{localStorage.setItem(GATE_KEY,'ok')}catch(e){}
-    gateOpen();return}
+  const name=GATE_USERS[fnv(v)];
+  if(name){
+    try{localStorage.setItem(GATE_KEY,'ok');localStorage.setItem(GATE_NAME_KEY,name)}catch(e){}
+    gateOpen();
+    bindGateProfile(name);
+    render();
+    return;
+  }
   document.getElementById('vgateErr').textContent='口令不对，请确认后再试';
 }
+function bindGateProfile(name){
+  if(!USERS.profiles[name]){USERS.profiles[name]=freshS();USERS.order.push(name)}
+  CUR=name;S=USERS.profiles[name];
+  ['lessons','wrong','log','note'].forEach(k=>{if(!S[k])S[k]={}});
+  persist();
+}
 load();
+if(gateOk()&&gateName()){bindGateProfile(gateName())}
 if(!gateOk()){
   const g=document.getElementById('vgate');g.style.display='flex';
   document.getElementById('vgateBtn').addEventListener('click',gateCheck);
