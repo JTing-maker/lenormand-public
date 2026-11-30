@@ -1048,6 +1048,22 @@ function switchTo(n){
   ['lessons','wrong','log','note'].forEach(k=>{if(!S[k])S[k]={}});
   view='home';persist();render();
 }
+function renameProfile(oldN){
+  const inp=prompt('给这个档案起个你自己的名字：',oldN);
+  if(inp===null)return;
+  const n=String(inp).trim();
+  if(!n){alert('名字不能为空');return}
+  if(n===oldN)return;
+  if(USERS.profiles[n]){alert('这个名字已经用过了，换一个吧');return}
+  if(CUR)save();
+  const p=USERS.profiles[oldN];
+  delete USERS.profiles[oldN];USERS.profiles[n]=p;
+  USERS.order=USERS.order.map(x=>x===oldN?n:x);
+  if(CUR===oldN){CUR=n;S=p}
+  /* 口令绑定的档案名也要跟着改，避免刷新后被当成新档案重建 */
+  try{if(gateName()===oldN)localStorage.setItem(GATE_NAME_KEY,n)}catch(e){}
+  persist();render();
+}
 function p2(n){return String(n).padStart(2,'0')}
 function fmt(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
 function today(){return fmt(new Date())}
@@ -1120,7 +1136,7 @@ function renderNav(){
   const nv=document.getElementById('nav');
   if(!CUR){nv.innerHTML='';return}
   const navs=NAV.slice();
-  if(gateName()==='我')navs.push(['gateadmin','口令管理']);
+  if(isGateAdmin())navs.push(['gateadmin','口令管理']);
   nv.innerHTML=navs.map(n=>'<button data-nav="'+n[0]+'" class="'+(view===n[0]||(view==='lesson'&&n[0]==='learn')||(view==='quizrun'&&n[0]==='quiz')?'on':'')+'">'+n[1]+'</button>').join('');
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
@@ -1331,10 +1347,11 @@ function viewGate(){
   const names=USERS.order.filter(n=>USERS.profiles[n]);
   let h='<div class="card center" style="margin-top:6vh"><h2 style="font-size:20px;margin-bottom:2px">雷诺曼修习台</h2><div class="sub">第二版 · 每个档案的进度独立保存，互相不干扰</div></div>';
   h+='<div class="card"><h2>进入档案</h2>';
+  h+='<div class="sub">想把默认的「学员XX」改成自己的名字？点下面档案右边的「改名」按钮就行，进度会完整保留。</div>';
   if(names.length){
     h+=names.map(n=>{
       const i=profileInfo(USERS.profiles[n]);
-      return '<div class="lesson" data-profile="'+esc(n)+'"><div class="idx">'+esc(n.slice(0,1))+'</div><div class="t"><b>'+esc(n)+'</b><em>进度 '+i.done+'/'+i.total+' · 连续 '+i.streak+' 天 · 正确率 '+i.acc+'% · 最近学习 '+i.last+'</em></div>'+(n===CUR?'<span class="chip ok">上次在这</span>':'<span class="chip">进入</span>')+'</div>';
+      return '<div class="lesson" data-profile="'+esc(n)+'"><div class="idx">'+esc(n.slice(0,1))+'</div><div class="t"><b>'+esc(n)+'</b><em>进度 '+i.done+'/'+i.total+' · 连续 '+i.streak+' 天 · 正确率 '+i.acc+'% · 最近学习 '+i.last+'</em></div>'+(n===CUR?'<span class="chip ok">上次在这</span>':'<span class="chip">进入</span>')+'<button class="btn mini ghost" data-rn="'+esc(n)+'" style="margin-left:8px">改名</button></div>';
     }).join('');
   }else{
     h+='<div class="sub">还没有档案。输入昵称创建第一个。</div>';
@@ -1388,7 +1405,7 @@ function render(scroll){
   if(CUR){
     const s=stats();
     m.textContent=today()+' · 连续 '+streak()+' 天 · 进度 '+Math.round(s.done/s.total*100)+'%';
-    u.style.display='';u.textContent='档案：'+CUR+' ▸ 切换';
+    u.style.display='';u.textContent='档案：'+CUR+' ▸ 改名/切换';
   }else{
     m.textContent='第二版 · 各自进度独立保存';
     u.style.display='none';
@@ -1432,10 +1449,11 @@ document.addEventListener('click',function(e){
     }
     return;
   }
-  const t=e.target.closest('[data-nav],[data-nav-go],[data-lesson],[data-quiz],[data-ans],[data-next],[data-done],[data-card],[data-profile]');
+  const t=e.target.closest('[data-nav],[data-nav-go],[data-lesson],[data-quiz],[data-ans],[data-next],[data-done],[data-card],[data-rn],[data-profile]');
   if(!t)return;
   if(t.dataset.nav){view=t.dataset.nav;cur.card=null;render();return}
   if(t.dataset.navGo){view=t.dataset.navGo;render();return}
+  if(t.dataset.rn!==undefined){renameProfile(t.dataset.rn);return}
   if(t.dataset.profile!==undefined){
     const n=t.dataset.profile;
     if(USERS.profiles[n])switchTo(n);
@@ -1496,7 +1514,7 @@ document.addEventListener('change',function(e){
 
 /* ---------- 访问验证 ---------- */
 /* ---------- 访问验证（一人一码：每个口令绑定一个档案） ---------- */
-const GATE_KEY='lenormand_public_gate_v1',GATE_NAME_KEY='lenormand_public_gate_name_v1';
+const GATE_KEY='lenormand_public_gate_v1',GATE_NAME_KEY='lenormand_public_gate_name_v1',GATE_ADMIN_KEY='lenormand_public_gate_admin_v1';
 const GATE_ADMIN_HASH='e6c3a739',GATE_MAX_DEVICES=3;
 function fnv(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return('0000000'+h.toString(16)).slice(-8)}
 const GATE_USERS={
@@ -1506,8 +1524,12 @@ const GATE_USERS={
 function gateOk(){try{return localStorage.getItem(GATE_KEY)==='ok'}catch(e){return false}}
 function gateName(){try{return localStorage.getItem(GATE_NAME_KEY)||null}catch(e){return null}}
 function gateOpen(){const g=document.getElementById('vgate');if(g)g.style.display='none'}
-function gateAccept(name){
-  try{localStorage.setItem(GATE_KEY,'ok');localStorage.setItem(GATE_NAME_KEY,name)}catch(e){}
+function gateAccept(name,isAdmin){
+  try{
+    localStorage.setItem(GATE_KEY,'ok');localStorage.setItem(GATE_NAME_KEY,name);
+    if(isAdmin!==undefined)localStorage.setItem(GATE_ADMIN_KEY,isAdmin?'1':'0');
+    else if(localStorage.getItem(GATE_ADMIN_KEY)===null)localStorage.setItem(GATE_ADMIN_KEY,name==='我'?'1':'0');
+  }catch(e){}
   gateOpen();bindGateProfile(name);render();
 }
 async function gateCheckRemote(code){
@@ -1550,14 +1572,14 @@ function gateCheck(){
   const v=document.getElementById('vgateCode').value.trim();
   if(!v){document.getElementById('vgateErr').textContent='请输入口令';return}
   const h=fnv(v);
-  if(h===GATE_ADMIN_HASH){gateAccept(GATE_USERS[h]||'我');return}
+  if(h===GATE_ADMIN_HASH){gateAccept(GATE_USERS[h]||'我',true);return}
   const local=GATE_USERS[h];
   const btn=document.getElementById('vgateBtn');
   btn.disabled=true;
   document.getElementById('vgateErr').textContent='正在核验口令…';
   gateCheckRemote(v).then(r=>{
     btn.disabled=false;
-    if(r.ok)gateAccept(r.label||local||('学员_'+h.slice(0,4)));
+    if(r.ok)gateAccept(r.label||local||('学员_'+h.slice(0,4)),false);
     else document.getElementById('vgateErr').textContent=r.msg||'口令不对，请确认后再试';
   });
 }
@@ -1568,7 +1590,10 @@ function bindGateProfile(name){
   persist();
 }
 /* ---------- 管理员面板：口令管理 ---------- */
-function isGateAdmin(){return gateName()==='我'}
+function isGateAdmin(){
+  try{const v=localStorage.getItem(GATE_ADMIN_KEY);if(v!==null)return v==='1'}catch(e){}
+  return gateName()==='我'; /* 兼容旧数据 */
+}
 const GA={rows:null,busy:false,msg:'',newCode:null,newLabel:''};
 async function gaLoad(force){
   if(!cloud){GA.msg='云端不可用，口令管理只在 workbuddy.host 线上版可用';render();return}
