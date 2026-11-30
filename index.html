@@ -128,7 +128,7 @@ details.case .body{padding:0 18px 16px;border-top:1px solid var(--line);margin-t
 <div class="vgate" id="vgate" style="display:none">
   <div class="box">
     <h2>雷诺曼修习台 · 第二版</h2>
-    <div class="sub">本站为定向分享的学习站点。每人一个专属口令，输入后自动进入你自己的学习档案，进度只在你这台设备上保存。</div>
+    <div class="sub">本站为定向分享的学习站点。每人一个专属口令（限 6 台设备使用），输入后自动进入你自己的学习档案，进度保存在本机。</div>
     <input type="password" id="vgateCode" placeholder="访问口令" autocomplete="off">
     <div class="err" id="vgateErr"></div>
     <button class="btn" id="vgateBtn" style="width:100%">进入</button>
@@ -144,7 +144,17 @@ details.case .body{padding:0 18px 16px;border-top:1px solid var(--line);margin-t
   <nav id="nav"></nav>
 </header>
 <div class="wrap" id="view"></div>
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
 <script>
+/* ---------- 云端接入（口令激活设备数限制） ---------- */
+let cloud=null;
+try{
+  cloud=WorkBuddyCloud.createWorkBuddyCloud({
+    endpoint:'https://lenormand-desk.app.workbuddy.host',
+    oauthRelayBaseUrl:'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
+    publishableKey:'wbpk_5EqaHoX6i0o4PTPUtbwYUk_fOYotHCaP0ZtNKofvHJ1fNuM5boqkmil'
+  });
+}catch(e){cloud=null}
 /* ---------- 数据：40 张牌 ---------- */
 const CARDS=[
 {n:1,name:'骑手',pol:'中性',kw:'全新的 · 传递 · 新的开始',note:'与船分界：骑手=近、快、短；船=远、慢、外来。'},
@@ -1133,7 +1143,9 @@ const NAV=[['home','今日'],['learn','课程'],['quiz','练习'],['wrong','错�
 function renderNav(){
   const nv=document.getElementById('nav');
   if(!CUR){nv.innerHTML='';return}
-  nv.innerHTML=NAV.map(n=>'<button data-nav="'+n[0]+'" class="'+(view===n[0]||(view==='lesson'&&n[0]==='learn')||(view==='quizrun'&&n[0]==='quiz')?'on':'')+'">'+n[1]+'</button>').join('');
+  const navs=NAV.slice();
+  if(gateName()==='我')navs.push(['gateadmin','口令管理']);
+  nv.innerHTML=navs.map(n=>'<button data-nav="'+n[0]+'" class="'+(view===n[0]||(view==='lesson'&&n[0]==='learn')||(view==='quizrun'&&n[0]==='quiz')?'on':'')+'">'+n[1]+'</button>').join('');
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 
@@ -1393,6 +1405,7 @@ function render(scroll){
   else if(view==='cases')v.innerHTML=viewCases();
   else if(view==='log')v.innerHTML=viewLog();
   else if(view==='admin')v.innerHTML=viewAdmin();
+  else if(view==='gateadmin'){v.innerHTML=viewGateAdmin();gaLoad()}
   renderNav();
   const m=document.getElementById('hdMeta');
   const u=document.getElementById('hdUser');
@@ -1508,6 +1521,7 @@ document.addEventListener('change',function(e){
 /* ---------- 访问验证 ---------- */
 /* ---------- 访问验证（一人一码：每个口令绑定一个档案） ---------- */
 const GATE_KEY='lenormand_public_gate_v1',GATE_NAME_KEY='lenormand_public_gate_name_v1';
+const GATE_ADMIN_HASH='e6c3a739',GATE_MAX_DEVICES=3;
 function fnv(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return('0000000'+h.toString(16)).slice(-8)}
 const GATE_USERS={
 '2c6f1a13':'学员01','6438d620':'学员02','f8c1a624':'学员03','d86d96cf':'学员04','2a3efa90':'学员05',
@@ -1516,17 +1530,60 @@ const GATE_USERS={
 function gateOk(){try{return localStorage.getItem(GATE_KEY)==='ok'}catch(e){return false}}
 function gateName(){try{return localStorage.getItem(GATE_NAME_KEY)||null}catch(e){return null}}
 function gateOpen(){const g=document.getElementById('vgate');if(g)g.style.display='none'}
+function gateAccept(name){
+  try{localStorage.setItem(GATE_KEY,'ok');localStorage.setItem(GATE_NAME_KEY,name)}catch(e){}
+  gateOpen();bindGateProfile(name);render();
+}
+async function gateCheckRemote(code){
+  const h=fnv(code),dev=deviceId();
+  if(!cloud){
+    /* 云端不可用（比如 GitHub Pages 版）：只认本地内置的老口令 */
+    if(GATE_USERS[h])return{ok:true,label:GATE_USERS[h]};
+    return{ok:false,msg:'口令不对，请确认后再试'};
+  }
+  try{
+    const recs=await cloud.database.from('gate_codes').select('label,max_devices,active').eq('code_hash',h);
+    if(recs.error)throw recs.error;
+    const rec=Array.isArray(recs.data)&&recs.data.length?recs.data[0]:null;
+    if(!rec)return{ok:false,msg:'口令不对，请确认后再试'};
+    if(!rec.active)return{ok:false,msg:'这个口令已被停用，请联系分享者'};
+    const maxd=rec.max_devices||GATE_MAX_DEVICES;
+    const mine=await cloud.database.from('gate_activations').select('device_id').eq('code_hash',h).eq('device_id',dev);
+    if(mine.error)throw mine.error;
+    if(Array.isArray(mine.data)&&mine.data.length>0)return{ok:true,label:rec.label};
+    const all=await cloud.database.from('gate_activations').select('device_id').eq('code_hash',h);
+    if(all.error)throw all.error;
+    const n=Array.isArray(all.data)?all.data.length:0;
+    if(n>=maxd)return{ok:false,msg:'这个口令已在 '+maxd+' 台设备上激活，设备数已达上限，请联系分享者'};
+    const ins=await cloud.database.from('gate_activations').insert({code_hash:h,device_id:dev});
+    if(ins.error)throw ins.error;
+    return{ok:true,label:rec.label};
+  }catch(e){
+    console.warn('gate check network issue:',e&&e.message);
+    /* 网络故障：老口令放行，新口令提示稍后再试 */
+    if(GATE_USERS[h])return{ok:true,label:GATE_USERS[h]};
+    return{ok:false,msg:'核验服务暂时连不上，请稍后再试'};
+  }
+}
+function deviceId(){
+  let d=null;try{d=localStorage.getItem('lenormand_device_v1')}catch(e){}
+  if(!d){d='dev_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);try{localStorage.setItem('lenormand_device_v1',d)}catch(e){}}
+  return d;
+}
 function gateCheck(){
   const v=document.getElementById('vgateCode').value.trim();
-  const name=GATE_USERS[fnv(v)];
-  if(name){
-    try{localStorage.setItem(GATE_KEY,'ok');localStorage.setItem(GATE_NAME_KEY,name)}catch(e){}
-    gateOpen();
-    bindGateProfile(name);
-    render();
-    return;
-  }
-  document.getElementById('vgateErr').textContent='口令不对，请确认后再试';
+  if(!v){document.getElementById('vgateErr').textContent='请输入口令';return}
+  const h=fnv(v);
+  if(h===GATE_ADMIN_HASH){gateAccept(GATE_USERS[h]||'我');return}
+  const local=GATE_USERS[h];
+  const btn=document.getElementById('vgateBtn');
+  btn.disabled=true;
+  document.getElementById('vgateErr').textContent='正在核验口令…';
+  gateCheckRemote(v).then(r=>{
+    btn.disabled=false;
+    if(r.ok)gateAccept(r.label||local||('学员_'+h.slice(0,4)));
+    else document.getElementById('vgateErr').textContent=r.msg||'口令不对，请确认后再试';
+  });
 }
 function bindGateProfile(name){
   if(!USERS.profiles[name]){USERS.profiles[name]=freshS();USERS.order.push(name)}
@@ -1534,7 +1591,101 @@ function bindGateProfile(name){
   ['lessons','wrong','log','note'].forEach(k=>{if(!S[k])S[k]={}});
   persist();
 }
-load();
+/* ---------- 管理员面板：口令管理 ---------- */
+function isGateAdmin(){return gateName()==='我'}
+const GA={rows:null,busy:false,msg:'',newCode:null,newLabel:''};
+async function gaLoad(force){
+  if(!cloud){GA.msg='云端不可用，口令管理只在 workbuddy.host 线上版可用';render();return}
+  if(GA.rows!==null&&!force)return;
+  if(GA.busy)return;
+  GA.busy=true;
+  try{
+    const c=await cloud.database.from('gate_codes').select('code_hash,code,label,max_devices,active');
+    if(c.error)throw c.error;
+    const a=await cloud.database.from('gate_activations').select('code_hash');
+    if(a.error)throw a.error;
+    const cnt={};
+    (a.data||[]).forEach(function(r){cnt[r.code_hash]=(cnt[r.code_hash]||0)+1});
+    GA.rows=(c.data||[]).map(function(r){r.n=cnt[r.code_hash]||0;return r});
+    GA.rows.sort(function(x,y){return x.label<y.label?-1:x.label>y.label?1:0});
+    GA.msg='';
+  }catch(e){GA.msg='读取失败：'+((e&&e.message)||'网络问题')}
+  GA.busy=false;
+  render();
+}
+function viewGateAdmin(){
+  if(!isGateAdmin())return '<div class="card"><h2>口令管理</h2><div class="sub">只有管理员能看到这个页面。用管理员口令进入即可。</div></div>';
+  let h='<div class="card"><h2>口令管理</h2><div class="sub">在这里加人、停用口令、重置某人的设备。每个口令默认限 3 台设备；重置设备后，对方的所有设备要重新激活一次。</div>'+
+    '<div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap"><input class="search" id="gaLabel" placeholder="备注名，比如：王同学" style="flex:1;min-width:180px"><input class="search" id="gaMax" type="number" value="3" min="1" max="20" title="设备数上限" style="width:90px"><button class="btn" id="gaAdd">生成新口令</button></div>'+
+    (GA.msg?'<div class="mini" style="margin-top:8px;color:var(--accent)">'+esc(GA.msg)+'</div>':'')+
+    (GA.newCode?'<div class="fb" style="margin-top:8px;border-color:var(--gold)"><b>新口令：'+esc(GA.newCode)+'</b>（备注 '+esc(GA.newLabel)+'）——把口令发给对方，并在口令表文档里记一笔</div>':'')+
+    '<div class="row" style="margin-top:10px;gap:8px"><button class="btn ghost mini" id="gaRefresh">刷新列表</button></div></div>';
+  h+='<div class="card"><h2>口令列表</h2>';
+  if(!GA.rows)h+='<div class="sub">'+(GA.msg?esc(GA.msg):'正在读取…')+'</div>';
+  else{
+    h+='<div class="sub">共 '+GA.rows.length+' 个口令 · 已激活设备共 '+GA.rows.reduce(function(s,r){return s+r.n},0)+' 台</div>';
+    h+=GA.rows.map(function(r,i){
+      return '<div style="border-top:1px solid var(--line);padding:10px 0">'+
+        '<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>'+esc(r.label)+'</b><span class="mini">'+(r.active?'<span class="chip ok">启用中</span>':'<span class="chip">已停用</span>')+' 设备 '+r.n+'/'+(r.max_devices||3)+'</span></div>'+
+        '<div class="mini" style="margin-top:2px">口令：<b>'+esc(r.code)+'</b></div>'+
+        '<div class="row" style="margin-top:6px;gap:8px;flex-wrap:wrap">'+
+        '<button class="btn mini ghost" data-ga-copy="'+i+'">复制口令</button>'+
+        '<button class="btn mini ghost" data-ga-reset="'+i+'">重置设备('+r.n+')</button>'+
+        '<button class="btn mini ghost" data-ga-toggle="'+i+'">'+(r.active?'停用':'启用')+'</button>'+
+        '</div></div>';
+    }).join('');
+  }
+  h+='</div>';
+  return h;
+}
+async function gaAction(act,i){
+  if(!cloud||!GA.rows||!GA.rows[i])return;
+  const r=GA.rows[i];
+  try{
+    if(act==='copy'){
+      const t=r.code;
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(function(){})}
+      else{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(err){}document.body.removeChild(ta)}
+      GA.msg='已复制口令：'+t;
+    }else if(act==='reset'){
+      if(!confirm('确定清空「'+r.label+'」的全部 '+r.n+' 台设备登记吗？清空后要重新激活。'))return;
+      await cloud.database.from('gate_activations').delete().eq('code_hash',r.code_hash);
+      GA.msg='已重置设备：'+r.label;
+    }else if(act==='toggle'){
+      await cloud.database.from('gate_codes').update({active:!r.active}).eq('code_hash',r.code_hash);
+      GA.msg=(r.active?'已停用':'已启用')+'：'+r.label;
+    }
+    GA.rows=null;
+  }catch(e){GA.msg='操作失败：'+((e&&e.message)||'网络问题')}
+  render();
+}
+async function gaAdd(){
+  const label=(document.getElementById('gaLabel')||{}).value||'';
+  const maxEl=document.getElementById('gaMax');
+  const maxd=Math.max(1,Math.min(20,parseInt(maxEl&&maxEl.value,10)||3));
+  if(!label.trim()){GA.msg='请先填备注名';render();return}
+  if(!cloud){GA.msg='云端不可用，口令管理只在 workbuddy.host 线上版可用';render();return}
+  const chars='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let code='';
+  for(let i=0;i<8;i++)code+=chars[Math.floor(Math.random()*chars.length)];
+  try{
+    const ins=await cloud.database.from('gate_codes').insert({code_hash:fnv(code),code:code,label:label.trim(),max_devices:maxd});
+    if(ins.error)throw ins.error;
+    GA.msg='';GA.newCode=code;GA.newLabel=label.trim();GA.rows=null;
+  }catch(e){GA.msg='添加失败：'+((e&&e.message)||'网络问题')}
+  render();
+}
+document.addEventListener('click',function(e){
+  const t=e.target.closest('[data-ga-copy],[data-ga-reset],[data-ga-toggle]');
+  if(t){
+    if(t.dataset.gaCopy!==undefined)gaAction('copy',+t.dataset.gaCopy);
+    else if(t.dataset.gaReset!==undefined)gaAction('reset',+t.dataset.gaReset);
+    else gaAction('toggle',+t.dataset.gaToggle);
+    return;
+  }
+  if(e.target.id==='gaAdd')gaAdd();
+  if(e.target.id==='gaRefresh'){GA.rows=null;gaLoad(true)}
+});
+
 if(gateOk()&&gateName()){bindGateProfile(gateName())}
 if(!gateOk()){
   const g=document.getElementById('vgate');g.style.display='flex';
