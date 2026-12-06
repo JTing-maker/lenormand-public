@@ -1360,40 +1360,15 @@ function viewLog(){
 }
 
 function viewGate(){
-  reconcileProfiles();
-  const names=USERS.order.filter(n=>USERS.profiles[n]);
-  let h='<div class="card center" style="margin-top:6vh"><h2 style="font-size:20px;margin-bottom:2px">雷诺曼修习台</h2><div class="sub">第二版 · 每个档案的进度独立保存，互相不干扰</div></div>';
-  if(CUR){
-    h+='<div class="card"><h2>改我的昵称</h2>';
-    h+='<div class="sub">当前昵称是「'+esc(CUR)+'」。想换成自己的名字，直接在下面改，学习进度会完整保留。</div>';
-    h+='<div class="row" style="margin-top:12px;gap:10px"><input class="search" id="renameInput" value="'+esc(CUR)+'" placeholder="输入你自己的昵称" style="flex:1"><button class="btn" id="renameBtn">改昵称</button></div>';
-    h+='</div>';
-  }
-  h+='<div class="card"><h2>进入档案</h2>';
-  h+='<div class="sub">点档案进入学习。想改名字，用上面的「改我的昵称」。</div>';
-  if(names.length){
-    h+=names.map(n=>{
-      const i=profileInfo(USERS.profiles[n]);
-      return '<div class="lesson" data-profile="'+esc(n)+'"><div class="idx">'+esc(n.slice(0,1))+'</div><div class="t"><b>'+esc(n)+'</b><em>进度 '+i.done+'/'+i.total+' · 连续 '+i.streak+' 天 · 正确率 '+i.acc+'% · 最近学习 '+i.last+'</em></div>'+(n===CUR?'<span class="chip ok">上次在这</span>':'<span class="chip">进入</span>')+'<button class="btn mini ghost" data-rn="'+esc(n)+'" style="margin-left:8px">改名</button></div>';
-    }).join('');
-  }else{
-    h+='<div class="sub">还没有档案。输入昵称创建第一个。</div>';
-  }
-  h+='<div class="row" style="margin-top:14px;gap:10px"><input class="search" id="newname" placeholder="新昵称，比如：小林" style="flex:1"><button class="btn" id="mkprof">创建档案</button></div>';
-  h+='<div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap"><button class="btn ghost" id="impnew">用进度文件创建档案</button><input type="file" id="file2" accept=".json" class="hidden"></div>';
-  h+='</div>';
-  h+='<div class="card"><h2>怎么分享给朋友</h2><div class="sub">'+
-    '① 把这个 HTML 文件直接发给对方（微信、网盘都行），下载后用 Edge 或 Chrome 打开；<br>'+
-    '② 对方打开后输入自己的昵称建档案，从零开始学，和你互不干扰；<br>'+
-    '③ 想把进度给对方看：进「记录」→ 导出备份，把 JSON 文件发过去，对方点「用进度文件创建档案」就能看到完整记录；<br>'+
-    '④ 同一台电脑多人轮流用，就建不同昵称的档案，进「看板」能看到每个人的进度。</div></div>';
-  return h;
+  /* 口令即档案：本页只是兜底，正常流程输完口令直接进主页，无需写名字 */
+  if(CUR){view='home';return viewHome()}
+  return '<div class="card center" style="margin-top:8vh"><h2>雷诺曼修习台</h2><div class="sub">请在上方输入你的专属口令，进入后就是这个口令对应的学习档案，进度自动保存在本机。</div></div>';
 }
 
 function viewAdmin(){
   const names=USERS.order.filter(n=>USERS.profiles[n]);
   let h='<div class="card"><h2>多人看板</h2><div class="sub">这台电脑浏览器里所有档案的学习情况。注意：只能看到本机的档案——别的设备上的记录，要对方把导出的进度文件发给你、你导入后才会出现在这里。</div></div>';
-  if(!names.length)h+='<div class="card"><div class="sub">还没有档案。先去创建。</div><div class="row" style="margin-top:10px"><button class="btn ghost" data-nav-go="gate">去创建档案</button></div></div>';
+  if(!names.length)h+='<div class="card"><div class="sub">输入口令进入后，会自动建立这个口令对应的学习档案。</div></div>';
   else h+='<div class="card">'+names.map(n=>{
     const i=profileInfo(USERS.profiles[n]);const pct=i.total?Math.round(i.done/i.total*100):0;
     return '<div style="border-top:1px solid var(--line);padding:12px 0">'+
@@ -1406,6 +1381,7 @@ function viewAdmin(){
 }
 
 function render(scroll){
+  if(!CUR&&gateName()){try{bindGateProfile(gateName())}catch(e){}}
   if(!CUR&&view!=='gate')view='gate';
   if(CUR&&view==='gate')view='home';
   const v=document.getElementById('view');
@@ -1428,7 +1404,7 @@ function render(scroll){
   if(CUR){
     const s=stats();
     m.textContent=today()+' · 连续 '+streak()+' 天 · 进度 '+Math.round(s.done/s.total*100)+'%';
-    u.style.display='';u.textContent='档案：'+CUR+' ▸ 改名/切换';
+    u.style.display='';u.textContent='档案：'+CUR+' ▸ 切换口令';
   }else{
     m.textContent='第二版 · 各自进度独立保存';
     u.style.display='none';
@@ -1442,7 +1418,7 @@ function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor
 
 document.addEventListener('click',function(e){
   /* 按钮类（按 id / data-del） */
-  const idEl=e.target.closest('#exp,#imp,#reset,#hdUser,#mkprof,#impnew,#renameBtn,[data-del]');
+  const idEl=e.target.closest('#exp,#imp,#reset,#hdUser,[data-del]');
   if(idEl){
     const id=idEl.id;
     if(id==='exp'){
@@ -1451,22 +1427,15 @@ document.addEventListener('click',function(e){
     }
     if(id==='imp'){document.getElementById('file').click();return}
     if(id==='reset'){if(confirm('确定清空「'+CUR+'」这个档案的全部学习记录？其他档案不受影响。建议先导出备份。')){S=freshS();save();render()}return}
-    if(id==='hdUser'){if(CUR)save();view='gate';render();return}
-    if(id==='renameBtn'){
-      const inp=document.getElementById('renameInput');const n=((inp&&inp.value)||'').trim();
-      if(!n){alert('昵称不能为空');return}
-      if(CUR)renameProfileTo(CUR,n);
+    if(id==='hdUser'){
+      if(!confirm('切换口令后需要重新输入。当前档案的进度已保存在本机，不会丢失。确定切换？'))return;
+      try{localStorage.removeItem(GATE_KEY);localStorage.removeItem(GATE_NAME_KEY);localStorage.removeItem(GATE_ADMIN_KEY)}catch(e){}
+      const g=document.getElementById('vgate');g.style.display='flex';
+      const inp=document.getElementById('vgateCode');inp.value='';
+      document.getElementById('vgateErr').textContent='';
+      setTimeout(function(){inp.focus()},50);
       return;
     }
-    if(id==='mkprof'){
-      const inp=document.getElementById('newname');const n=((inp&&inp.value)||'').trim();
-      if(!n){alert('先想好一个昵称再创建');return}
-      if(USERS.profiles[n]){switchTo(n);return} /* 名字已存在 → 直接进入，不再报错 */
-      if(CUR)save();
-      USERS.profiles[n]=freshS();USERS.order.push(n);
-      CUR=n;S=USERS.profiles[n];view='home';persist();render();return;
-    }
-    if(id==='impnew'){document.getElementById('file2').click();return}
     if(idEl.dataset.del!==undefined){
       const n=idEl.dataset.del;
       if(confirm('确定删除档案「'+n+'」？它的全部学习记录会一起消失，不可恢复。想留底就先进它导出备份。')){
@@ -1478,7 +1447,7 @@ document.addEventListener('click',function(e){
     }
     return;
   }
-  const t=e.target.closest('[data-nav],[data-nav-go],[data-lesson],[data-quiz],[data-ans],[data-next],[data-done],[data-card],[data-rn],[data-profile]');
+  const t=e.target.closest('[data-nav],[data-nav-go],[data-lesson],[data-quiz],[data-ans],[data-next],[data-done],[data-card],[data-profile]');
   if(!t)return;
   if(t.dataset.nav){view=t.dataset.nav;cur.card=null;render();return}
   if(t.dataset.navGo){view=t.dataset.navGo;render();return}
@@ -1718,10 +1687,10 @@ document.addEventListener('click',function(e){
 
 load(); /* 读回本机已保存的档案与进度（必须在绑定口令档案之前） */
 if(gateOk()&&gateName()){bindGateProfile(gateName())}
+document.getElementById('vgateBtn').addEventListener('click',gateCheck);
+document.getElementById('vgateCode').addEventListener('keydown',function(e){if(e.key==='Enter')gateCheck()});
 if(!gateOk()){
-  const g=document.getElementById('vgate');g.style.display='flex';
-  document.getElementById('vgateBtn').addEventListener('click',gateCheck);
-  document.getElementById('vgateCode').addEventListener('keydown',function(e){if(e.key==='Enter')gateCheck()});
+  document.getElementById('vgate').style.display='flex';
   setTimeout(function(){document.getElementById('vgateCode').focus()},100);
 }else{gateOpen()}
 render();
