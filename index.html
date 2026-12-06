@@ -1029,6 +1029,18 @@ let CUR=null;
 let view='home',cur={lesson:null,quiz:null},STORAGE_OK=true;
 
 function freshS(){return {v:1,lessons:{},wrong:{},log:{},note:{}}}
+/* 自愈：让档案列表(order)与档案数据(profiles)保持一致，避免"看不到档案却提示已有昵称" */
+function reconcileProfiles(){
+  if(!USERS.profiles)USERS.profiles={};
+  if(!USERS.order)USERS.order=[];
+  Object.keys(USERS.profiles).forEach(n=>{if(USERS.order.indexOf(n)<0)USERS.order.push(n)});
+  USERS.order=USERS.order.filter(n=>USERS.profiles[n]);
+  /* 若口令已绑定但档案缺失，补建，保证一定能进 */
+  try{
+    const gn=(typeof gateName==='function')?gateName():null;
+    if(gn&&!USERS.profiles[gn]){USERS.profiles[gn]=freshS();if(USERS.order.indexOf(gn)<0)USERS.order.push(gn)}
+  }catch(e){}
+}
 function load(){
   try{localStorage.setItem(KEY+'__t','1');localStorage.removeItem(KEY+'__t');}catch(e){STORAGE_OK=false}
   try{const raw=localStorage.getItem(UKEY);if(raw){const o=JSON.parse(raw);if(o&&o.profiles)USERS=o;}}catch(e){}
@@ -1036,6 +1048,7 @@ function load(){
   if(!USERS.order.length){ // 旧版单档案迁移
     try{const raw=localStorage.getItem(KEY);if(raw){const o=JSON.parse(raw);if(o&&o.v===1){USERS.profiles['我的档案']=o;USERS.order=['我的档案'];}}}catch(e){}
   }
+  reconcileProfiles();
   CUR=(USERS.current&&USERS.profiles[USERS.current])?USERS.current:null;
   if(CUR){S=USERS.profiles[CUR];['lessons','wrong','log','note'].forEach(k=>{if(!S[k])S[k]={}})}
 }
@@ -1344,6 +1357,7 @@ function viewLog(){
 }
 
 function viewGate(){
+  reconcileProfiles();
   const names=USERS.order.filter(n=>USERS.profiles[n]);
   let h='<div class="card center" style="margin-top:6vh"><h2 style="font-size:20px;margin-bottom:2px">雷诺曼修习台</h2><div class="sub">第二版 · 每个档案的进度独立保存，互相不干扰</div></div>';
   h+='<div class="card"><h2>进入档案</h2>';
@@ -1687,6 +1701,7 @@ document.addEventListener('click',function(e){
   if(e.target.id==='gaRefresh'){GA.rows=null;gaLoad(true)}
 });
 
+load(); /* 读回本机已保存的档案与进度（必须在绑定口令档案之前） */
 if(gateOk()&&gateName()){bindGateProfile(gateName())}
 if(!gateOk()){
   const g=document.getElementById('vgate');g.style.display='flex';
