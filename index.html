@@ -1061,13 +1061,11 @@ function switchTo(n){
   ['lessons','wrong','log','note'].forEach(k=>{if(!S[k])S[k]={}});
   view='home';persist();render();
 }
-function renameProfile(oldN){
-  const inp=prompt('给这个档案起个你自己的名字：',oldN);
-  if(inp===null)return;
-  const n=String(inp).trim();
-  if(!n){alert('名字不能为空');return}
-  if(n===oldN)return;
-  if(USERS.profiles[n]){alert('这个名字已经用过了，换一个吧');return}
+function renameProfileTo(oldN,n){
+  n=String(n||'').trim();
+  if(!n){alert('名字不能为空');return false}
+  if(n===oldN){render();return false}
+  if(USERS.profiles[n]){alert('这个名字已经用过了，换一个吧');return false}
   if(CUR)save();
   const p=USERS.profiles[oldN];
   delete USERS.profiles[oldN];USERS.profiles[n]=p;
@@ -1075,7 +1073,12 @@ function renameProfile(oldN){
   if(CUR===oldN){CUR=n;S=p}
   /* 口令绑定的档案名也要跟着改，避免刷新后被当成新档案重建 */
   try{if(gateName()===oldN)localStorage.setItem(GATE_NAME_KEY,n)}catch(e){}
-  persist();render();
+  persist();render();return true;
+}
+function renameProfile(oldN){
+  const inp=prompt('给这个档案起个你自己的名字：',oldN);
+  if(inp===null)return;
+  renameProfileTo(oldN,inp);
 }
 function p2(n){return String(n).padStart(2,'0')}
 function fmt(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
@@ -1360,8 +1363,14 @@ function viewGate(){
   reconcileProfiles();
   const names=USERS.order.filter(n=>USERS.profiles[n]);
   let h='<div class="card center" style="margin-top:6vh"><h2 style="font-size:20px;margin-bottom:2px">雷诺曼修习台</h2><div class="sub">第二版 · 每个档案的进度独立保存，互相不干扰</div></div>';
+  if(CUR){
+    h+='<div class="card"><h2>改我的昵称</h2>';
+    h+='<div class="sub">当前昵称是「'+esc(CUR)+'」。想换成自己的名字，直接在下面改，学习进度会完整保留。</div>';
+    h+='<div class="row" style="margin-top:12px;gap:10px"><input class="search" id="renameInput" value="'+esc(CUR)+'" placeholder="输入你自己的昵称" style="flex:1"><button class="btn" id="renameBtn">改昵称</button></div>';
+    h+='</div>';
+  }
   h+='<div class="card"><h2>进入档案</h2>';
-  h+='<div class="sub">想把默认的「学员XX」改成自己的名字？点下面档案右边的「改名」按钮就行，进度会完整保留。</div>';
+  h+='<div class="sub">点档案进入学习。想改名字，用上面的「改我的昵称」。</div>';
   if(names.length){
     h+=names.map(n=>{
       const i=profileInfo(USERS.profiles[n]);
@@ -1433,7 +1442,7 @@ function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor
 
 document.addEventListener('click',function(e){
   /* 按钮类（按 id / data-del） */
-  const idEl=e.target.closest('#exp,#imp,#reset,#hdUser,#mkprof,#impnew,[data-del]');
+  const idEl=e.target.closest('#exp,#imp,#reset,#hdUser,#mkprof,#impnew,#renameBtn,[data-del]');
   if(idEl){
     const id=idEl.id;
     if(id==='exp'){
@@ -1443,10 +1452,16 @@ document.addEventListener('click',function(e){
     if(id==='imp'){document.getElementById('file').click();return}
     if(id==='reset'){if(confirm('确定清空「'+CUR+'」这个档案的全部学习记录？其他档案不受影响。建议先导出备份。')){S=freshS();save();render()}return}
     if(id==='hdUser'){if(CUR)save();view='gate';render();return}
+    if(id==='renameBtn'){
+      const inp=document.getElementById('renameInput');const n=((inp&&inp.value)||'').trim();
+      if(!n){alert('昵称不能为空');return}
+      if(CUR)renameProfileTo(CUR,n);
+      return;
+    }
     if(id==='mkprof'){
       const inp=document.getElementById('newname');const n=((inp&&inp.value)||'').trim();
       if(!n){alert('先想好一个昵称再创建');return}
-      if(USERS.profiles[n]){alert('这个昵称已经有了，换一个吧');return}
+      if(USERS.profiles[n]){switchTo(n);return} /* 名字已存在 → 直接进入，不再报错 */
       if(CUR)save();
       USERS.profiles[n]=freshS();USERS.order.push(n);
       CUR=n;S=USERS.profiles[n];view='home';persist();render();return;
